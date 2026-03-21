@@ -5,4 +5,5 @@
 
 export { startGatewayServer, type GatewayConfig, type GatewayHandle } from './server'
 export { startPoller, type PollerConfig, type AgentEndpoint } from './poller'
+export { startMCSync, type MCSyncConfig, type MCSyncHandle } from './mc-sync'
 export * from './protocol'

@@ -14,6 +14,8 @@ interface GatewayArgs {
   port?: string
   agents?: string
   claudeMemUrl?: string
+  mcUrl?: string
+  mcApiKey?: string
 }
 
 function parseAgents(raw: string): Array<{ name: string; port: number; heartbeatMinutes: number }> {
@@ -34,6 +36,8 @@ export async function runGateway(args: GatewayArgs): Promise<void> {
   const port = parseInt(args.port || process.env.GATEWAY_PORT || '18789', 10)
   const agentsRaw = args.agents || process.env.GATEWAY_AGENTS || ''
   const claudeMemUrl = args.claudeMemUrl || process.env.CLAUDE_MEM_URL || undefined
+  const mcUrl = args.mcUrl || process.env.MC_URL || undefined
+  const mcApiKey = args.mcApiKey || process.env.MC_API_KEY || undefined
 
   if (!agentsRaw) {
     console.error('Error: --agents required (e.g., zeus:4632,chronicle:4633,jade:4634)')
@@ -47,6 +51,8 @@ export async function runGateway(args: GatewayArgs): Promise<void> {
     port,
     agents,
     claudeMemUrl,
+    mcUrl,
+    mcApiKey,
   })
 
   // Graceful shutdown

@@ -49,6 +49,8 @@ if (command === "--stop-all") {
     port: flags.port,
     agents: flags.agents,
     claudeMemUrl: flags["claude-mem-url"],
+    mcUrl: flags["mc-url"],
+    mcApiKey: flags["mc-api-key"],
   });
 } else {
   start();

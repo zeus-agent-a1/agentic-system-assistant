@@ -21,6 +21,7 @@ import {
   type Notification,
 } from './protocol'
 import { startPoller, type PollerConfig, type PollerHandle } from './poller'
+import { startMCSync, type MCSyncConfig, type MCSyncHandle } from './mc-sync'
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -29,6 +30,8 @@ export interface GatewayConfig {
   host?: string
   agents: Array<{ name: string; port: number; heartbeatMinutes: number }>
   claudeMemUrl?: string
+  mcUrl?: string
+  mcApiKey?: string
 }
 
 export interface GatewayHandle {
@@ -155,6 +158,18 @@ export function startGatewayServer(config: GatewayConfig): GatewayHandle {
     console.log(`[GATEWAY] claude-mem: ${config.claudeMemUrl}`)
   }
 
+  // Start MC sync if configured (heartbeats via REST API)
+  let mcSyncHandle: MCSyncHandle | null = null
+  if (config.mcUrl && config.mcApiKey) {
+    mcSyncHandle = startMCSync({
+      mcUrl: config.mcUrl,
+      mcApiKey: config.mcApiKey,
+      agents: config.agents,
+      claudeMemUrl: config.claudeMemUrl,
+      intervalMs: 10000,
+    })
+  }
+
   // Start poller — events are broadcast to all WS clients
   pollerHandle = startPoller(
     {
@@ -186,6 +201,7 @@ export function startGatewayServer(config: GatewayConfig): GatewayHandle {
     stop() {
       console.log('[GATEWAY] Shutting down...')
       pollerHandle?.stop()
+      mcSyncHandle?.stop()
       for (const ws of clients) {
         try { ws.close(1001, 'Gateway shutting down') } catch {}
       }
