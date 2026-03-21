@@ -20,7 +20,7 @@ import {
   type LogEntry,
   type Notification,
 } from './protocol'
-import { startPoller, type PollerConfig, type PollerHandle } from './poller'
+import { startPoller, setAgentIdResolver, setSessionTokenProvider, type PollerConfig, type PollerHandle } from './poller'
 import { startMCSync, type MCSyncConfig, type MCSyncHandle } from './mc-sync'
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -46,6 +46,10 @@ export function startGatewayServer(config: GatewayConfig): GatewayHandle {
   const clients = new Set<any>() // Bun WebSocket instances
   let pollerHandle: PollerHandle | null = null
 
+  // Cache last known state for initial batch on connect
+  let lastSessions: SessionSnapshot[] = []
+  let lastAgentStatuses: Map<string, AgentStatus> = new Map()
+
   // Broadcast a pre-serialized message to all connected clients
   function broadcast(message: string): void {
     for (const ws of clients) {
@@ -54,6 +58,18 @@ export function startGatewayServer(config: GatewayConfig): GatewayHandle {
       } catch {
         clients.delete(ws)
       }
+    }
+  }
+
+  // Send initial state batch to a newly connected client
+  function sendInitialState(ws: any): void {
+    // Send current sessions
+    if (lastSessions.length > 0) {
+      try { ws.send(tickEvent(lastSessions)) } catch {}
+    }
+    // Send current agent statuses
+    for (const status of lastAgentStatuses.values()) {
+      try { ws.send(agentStatusEvent(status)) } catch {}
     }
   }
 
@@ -97,6 +113,9 @@ export function startGatewayServer(config: GatewayConfig): GatewayHandle {
     },
 
     websocket: {
+      // Increase idle timeout to prevent premature disconnects
+      idleTimeout: 120,
+
       open(ws) {
         const origin = (ws.data as any)?.origin || 'unknown'
         console.log(`[GATEWAY] Client connected from ${origin}`)
@@ -124,11 +143,28 @@ export function startGatewayServer(config: GatewayConfig): GatewayHandle {
               'unknown'
             console.log(`[GATEWAY] Handshake from: ${clientName}`)
             ws.send(createResponse(data.id, { deviceToken: null }))
+
+            // Send initial state after handshake
+            setTimeout(() => sendInitialState(ws), 500)
             break
           }
 
           case 'ping':
             ws.send(createResponse(data.id))
+            break
+
+          // MC may call these via callOpenClawGateway — respond gracefully
+          case 'session_setThinking':
+          case 'session_setVerbose':
+          case 'session_setReasoning':
+          case 'session_setLabel':
+          case 'session_delete':
+            // These features aren't implemented in ClaudeClaw daemons
+            ws.send(createErrorResponse(
+              data.id || 'unknown',
+              `Method ${data.method} not supported by ClaudeClaw gateway`,
+              'NOT_IMPLEMENTED'
+            ))
             break
 
           default:
@@ -168,6 +204,15 @@ export function startGatewayServer(config: GatewayConfig): GatewayHandle {
       claudeMemUrl: config.claudeMemUrl,
       intervalMs: 10000,
     })
+
+    // Wire up agent ID resolver from MC sync to poller
+    setAgentIdResolver((name: string) => {
+      const id = mcSyncHandle!.getAgentIds().get(name)
+      return id ?? name // fallback to name if not resolved yet
+    })
+
+    // Wire up session token provider
+    setSessionTokenProvider(() => mcSyncHandle!.getSessionTokens())
   }
 
   // Start poller — events are broadcast to all WS clients
@@ -180,9 +225,11 @@ export function startGatewayServer(config: GatewayConfig): GatewayHandle {
     },
     {
       onTick(sessions: SessionSnapshot[]) {
+        lastSessions = sessions
         broadcast(tickEvent(sessions))
       },
       onAgentStatus(status: AgentStatus) {
+        lastAgentStatuses.set(String(status.id), status)
         broadcast(agentStatusEvent(status))
         console.log(`[GATEWAY] Agent ${status.id}: ${status.status}`)
       },

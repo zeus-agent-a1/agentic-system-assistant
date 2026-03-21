@@ -30,7 +30,7 @@ export interface SessionSnapshot {
 }
 
 export interface AgentStatus {
-  id: string
+  id: number | string
   status: 'online' | 'offline' | 'busy' | 'idle'
   last_seen: number
   last_activity?: number

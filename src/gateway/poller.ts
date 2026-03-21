@@ -28,11 +28,27 @@ export interface PollerEvents {
   onNotification: (notif: Notification) => void
 }
 
+// ── External data sources (injected by server.ts) ──────────────────────────
+
+/** Resolve agent name → MC numeric ID. Set by server after MC sync starts. */
+let resolveAgentId: (name: string) => number | string = (name) => name
+
+export function setAgentIdResolver(resolver: (name: string) => number | string): void {
+  resolveAgentId = resolver
+}
+
+/** Get cached session tokens for enrichment */
+let getSessionTokens: () => Map<string, { inputTokens: number; outputTokens: number; model: string; cost: number }> = () => new Map()
+
+export function setSessionTokenProvider(provider: typeof getSessionTokens): void {
+  getSessionTokens = provider
+}
+
 // ── State ───────────────────────────────────────────────────────────────────
 
 const agentPrevStatus = new Map<string, string>()
 const agentLastSeen = new Map<string, number>()
-const lastLogHashes = new Map<string, Set<string>>()
+const lastLogHashes = new Map<string, Set<number>>()
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -81,6 +97,7 @@ async function pollAgentStates(
 ): Promise<void> {
   const sessions: SessionSnapshot[] = []
   const now = Date.now()
+  const tokenData = getSessionTokens()
 
   for (const agent of agents) {
     try {
@@ -121,12 +138,12 @@ async function pollAgentStates(
         agentLastSeen.set(agent.name, now)
       }
 
-      // Emit status change
+      // Emit status change — use MC numeric ID
       const prevStatus = agentPrevStatus.get(agent.name)
       if (prevStatus !== status) {
         agentPrevStatus.set(agent.name, status)
         events.onAgentStatus({
-          id: agent.name,
+          id: resolveAgentId(agent.name),
           status,
           last_seen: now,
           last_activity: state.session?.lastUsedAt
@@ -135,18 +152,19 @@ async function pollAgentStates(
         })
       }
 
-      // Build session snapshot
+      // Build session snapshot — enrich with real token data
+      const cached = tokenData.get(agent.name)
       sessions.push({
         key: `claudeclaw-${agent.name}`,
         kind: 'agent',
-        model: 'claude-sonnet-4-5',
+        model: cached?.model || 'claude-sonnet-4-5',
         updatedAt: state.session?.lastUsedAt
           ? new Date(state.session.lastUsedAt).getTime()
           : now,
-        totalTokens: 0,
-        contextTokens: 0,
+        totalTokens: cached ? (cached.inputTokens + cached.outputTokens) : 0,
+        contextTokens: 1_000_000,
         messageCount: 0,
-        cost: 0,
+        cost: cached?.cost || 0,
       })
 
       // Detect stuck agent
@@ -170,7 +188,7 @@ async function pollAgentStates(
       if (prevStatus !== 'offline') {
         agentPrevStatus.set(agent.name, 'offline')
         events.onAgentStatus({
-          id: agent.name,
+          id: resolveAgentId(agent.name),
           status: 'offline',
           last_seen: agentLastSeen.get(agent.name) || now,
         })

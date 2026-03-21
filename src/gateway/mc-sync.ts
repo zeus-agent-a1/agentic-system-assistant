@@ -16,6 +16,10 @@ export interface MCSyncConfig {
 
 export interface MCSyncHandle {
   stop: () => void
+  /** Map of agent name → MC numeric ID (populated after first sync) */
+  getAgentIds: () => Map<string, number>
+  /** Get cached session token data per agent */
+  getSessionTokens: () => Map<string, { inputTokens: number; outputTokens: number; model: string; cost: number }>
 }
 
 interface AgentState {
@@ -25,6 +29,13 @@ interface AgentState {
   inputTokens?: number
   outputTokens?: number
 }
+
+// ── Agent ID cache (name → MC numeric ID) ──────────────────────────────────
+
+const agentIdMap = new Map<string, number>()
+const sessionTokenCache = new Map<string, { inputTokens: number; outputTokens: number; model: string; cost: number }>()
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
 
 async function fetchJson(url: string, timeoutMs = 3000): Promise<any> {
   const controller = new AbortController()
@@ -65,6 +76,22 @@ async function mcGet(mcUrl: string, apiKey: string, path: string): Promise<any> 
   }
 }
 
+async function mcPut(mcUrl: string, apiKey: string, path: string, body: any): Promise<boolean> {
+  try {
+    const res = await fetch(`${mcUrl}${path}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+      },
+      body: JSON.stringify(body),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 function isRunningHeartbeat(line: string): boolean {
   return /Running:\s*heartbeat/i.test(line)
 }
@@ -72,6 +99,8 @@ function isRunningHeartbeat(line: string): boolean {
 function isDoneHeartbeat(line: string): boolean {
   return /Done:\s*heartbeat/i.test(line)
 }
+
+// ── Agent State Detection ──────────────────────────────────────────────────
 
 async function getAgentState(port: number): Promise<AgentState> {
   try {
@@ -110,9 +139,100 @@ async function getAgentState(port: number): Promise<AgentState> {
   }
 }
 
+// ── Initial Setup (runs once at startup) ───────────────────────────────────
+
+let initialSetupDone = false
+
+async function initialSetup(config: MCSyncConfig): Promise<void> {
+  if (initialSetupDone) return
+  initialSetupDone = true
+
+  // 1. Fetch all agents from MC to get numeric IDs
+  const data = await mcGet(config.mcUrl, config.mcApiKey, '/api/agents')
+  if (data?.agents) {
+    for (const a of data.agents) {
+      agentIdMap.set(a.name, a.id)
+    }
+    console.log(`[MC-SYNC] Resolved agent IDs: ${[...agentIdMap.entries()].map(([n, id]) => `${n}=${id}`).join(', ')}`)
+  }
+
+  // 2. Ensure workspace config is set for each agent
+  for (const agent of config.agents) {
+    const agentData = await mcGet(config.mcUrl, config.mcApiKey, `/api/agents/${agent.name}`)
+    if (agentData?.agent) {
+      const currentConfig = agentData.agent.config || {}
+      if (!currentConfig.workspace) {
+        console.log(`[MC-SYNC] Setting workspace for ${agent.name}`)
+        await mcPut(config.mcUrl, config.mcApiKey, `/api/agents/${agent.name}`, {
+          gateway_config: { workspace: `/home/user/workspace/agents/${agent.name}` },
+          write_to_gateway: false,
+        })
+      }
+    }
+  }
+}
+
+// ── Session Token Enrichment ───────────────────────────────────────────────
+
+async function enrichTokenData(config: MCSyncConfig): Promise<void> {
+  // Fetch active sessions from MC's session scanner
+  const sessionsData = await mcGet(config.mcUrl, config.mcApiKey, '/api/sessions')
+  if (!sessionsData?.sessions) return
+
+  for (const agent of config.agents) {
+    // Find the session for this agent by matching workingDir
+    const agentSession = sessionsData.sessions.find((s: any) =>
+      s.workingDir?.includes(`/agents/${agent.name}`) ||
+      s.agent?.includes(agent.name) ||
+      s.key?.includes(agent.name)
+    )
+
+    if (agentSession) {
+      // Parse tokens from format like "37.2m/66k" or raw numbers
+      let inputTokens = 0
+      let outputTokens = 0
+      let cost = agentSession.estimatedCost || 0
+
+      if (typeof agentSession.tokens === 'string') {
+        const parts = agentSession.tokens.split('/')
+        inputTokens = parseTokenString(parts[0] || '0')
+        outputTokens = parseTokenString(parts[1] || '0')
+      }
+
+      // Also check direct fields
+      if (agentSession.userMessages || agentSession.assistantMessages) {
+        // Sessions from claude-sessions scanner have these
+      }
+
+      sessionTokenCache.set(agent.name, {
+        inputTokens,
+        outputTokens,
+        model: agentSession.model || 'claude-sonnet-4-5',
+        cost,
+      })
+    }
+  }
+}
+
+function parseTokenString(s: string): number {
+  s = s.trim().replace(/[()%]/g, '')
+  if (s.endsWith('m')) return Math.round(parseFloat(s) * 1_000_000)
+  if (s.endsWith('k')) return Math.round(parseFloat(s) * 1_000)
+  return parseInt(s, 10) || 0
+}
+
+// ── Main Sync Loop ─────────────────────────────────────────────────────────
+
 async function syncAgents(config: MCSyncConfig): Promise<void> {
+  // Run initial setup on first sync
+  await initialSetup(config)
+
+  // Enrich token data periodically
+  await enrichTokenData(config)
+
   for (const agent of config.agents) {
     const state = await getAgentState(agent.port)
+    const cached = sessionTokenCache.get(agent.name)
 
     // Send heartbeat to MC — this updates last_seen and status
     const heartbeatBody: any = {
@@ -120,8 +240,14 @@ async function syncAgents(config: MCSyncConfig): Promise<void> {
       last_activity: state.lastActivity || `Agent ${agent.name} ${state.status}`,
     }
 
-    // Add token usage if available
-    if (state.model) {
+    // Add enriched token usage
+    if (cached && (cached.inputTokens > 0 || cached.outputTokens > 0)) {
+      heartbeatBody.token_usage = {
+        model: cached.model,
+        inputTokens: cached.inputTokens,
+        outputTokens: cached.outputTokens,
+      }
+    } else if (state.model) {
       heartbeatBody.token_usage = {
         model: state.model,
         inputTokens: state.inputTokens || 0,
@@ -162,6 +288,8 @@ async function syncAgents(config: MCSyncConfig): Promise<void> {
   }
 }
 
+// ── Public API ──────────────────────────────────────────────────────────────
+
 export function startMCSync(config: MCSyncConfig): MCSyncHandle {
   const intervalMs = config.intervalMs ?? 10000
 
@@ -176,6 +304,12 @@ export function startMCSync(config: MCSyncConfig): MCSyncHandle {
   return {
     stop() {
       clearInterval(timer)
+    },
+    getAgentIds() {
+      return agentIdMap
+    },
+    getSessionTokens() {
+      return sessionTokenCache
     },
   }
 }
