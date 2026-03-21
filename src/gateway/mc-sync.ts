@@ -221,6 +221,44 @@ function parseTokenString(s: string): number {
   return parseInt(s, 10) || 0
 }
 
+// ── Task Auto-Assignment ───────────────────────────────────────────────────
+
+let lastTaskSyncAt = 0
+const TASK_SYNC_INTERVAL_MS = 60_000 // Check every 60s
+
+async function syncTasks(config: MCSyncConfig): Promise<void> {
+  const now = Date.now()
+  if (now - lastTaskSyncAt < TASK_SYNC_INTERVAL_MS) return
+  lastTaskSyncAt = now
+
+  const tasksData = await mcGet(config.mcUrl, config.mcApiKey, '/api/tasks')
+  if (!tasksData?.tasks) return
+
+  // Find unassigned tasks and assign them to the appropriate agent
+  const unassigned = tasksData.tasks.filter((t: any) => !t.assigned_to && t.status !== 'done')
+  if (unassigned.length === 0) return
+
+  // Default assignment: zeus for build tasks, chronicle for doc tasks
+  for (const task of unassigned) {
+    const title = (task.title || '').toLowerCase()
+    const desc = (task.description || '').toLowerCase()
+    let assignTo = 'zeus' // default
+
+    if (title.includes('document') || title.includes('chronicle') || desc.includes('documentation')) {
+      assignTo = 'chronicle'
+    } else if (title.includes('monitor') || title.includes('jade') || desc.includes('monitoring') || desc.includes('health')) {
+      assignTo = 'jade'
+    }
+
+    const ok = await mcPut(config.mcUrl, config.mcApiKey, `/api/tasks/${task.id}`, {
+      assigned_to: assignTo,
+    })
+    if (ok) {
+      console.log(`[MC-SYNC] Auto-assigned task ${task.id} "${task.title}" to ${assignTo}`)
+    }
+  }
+}
+
 // ── Main Sync Loop ─────────────────────────────────────────────────────────
 
 async function syncAgents(config: MCSyncConfig): Promise<void> {
@@ -229,6 +267,9 @@ async function syncAgents(config: MCSyncConfig): Promise<void> {
 
   // Enrich token data periodically
   await enrichTokenData(config)
+
+  // Auto-assign unassigned tasks
+  await syncTasks(config)
 
   for (const agent of config.agents) {
     const state = await getAgentState(agent.port)
