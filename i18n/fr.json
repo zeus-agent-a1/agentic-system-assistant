@@ -1,0 +1,27 @@
+{
+  "_comment": "ASS — Chaines francaises pour les messages Telegram et la sortie CLI",
+  "telegram": {
+    "agent_started": "[${AGENT_NAME}] Agent demarre et en ligne.",
+    "agent_stopped": "[${AGENT_NAME}] Agent arrete.",
+    "agent_error": "[${AGENT_NAME}] Erreur : ${ERROR_MESSAGE}",
+    "heartbeat_ok": "[${AGENT_NAME}] Heartbeat OK — rien a signaler.",
+    "session_reset": "[${AGENT_NAME}] Session corrompue, reinitialisation effectuee.",
+    "daemon_restart": "[${AGENT_NAME}] Daemon redemarre (port ${AGENT_PORT}).",
+    "config_updated": "[${AGENT_NAME}] Configuration mise a jour par l'operateur.",
+    "approval_request": "[${AGENT_NAME}] Action en attente d'approbation : ${ACTION_DESCRIPTION}",
+    "approval_granted": "[${AGENT_NAME}] Approbation accordee pour : ${ACTION_DESCRIPTION}",
+    "approval_denied": "[${AGENT_NAME}] Approbation refusee pour : ${ACTION_DESCRIPTION}"
+  },
+  "cli": {
+    "starting_agent": "Demarrage de ${AGENT_NAME} sur le port ${AGENT_PORT}...",
+    "stopping_agent": "Arret de ${AGENT_NAME}...",
+    "agent_status_running": "${AGENT_NAME} : en cours (PID ${PID}, port ${AGENT_PORT})",
+    "agent_status_stopped": "${AGENT_NAME} : arrete",
+    "config_written": "Configuration ecrite dans ${CONFIG_PATH}",
+    "session_cleared": "Fichier de session efface pour ${AGENT_NAME}",
+    "all_agents_restarted": "Tous les agents ont ete redemerres avec succes.",
+    "error_agent_not_found": "Erreur : agent '${AGENT_NAME}' introuvable.",
+    "error_port_in_use": "Erreur : le port ${AGENT_PORT} est deja utilise.",
+    "error_ssh_failed": "Erreur : connexion SSH a ${HOST} echouee."
+  }
+}

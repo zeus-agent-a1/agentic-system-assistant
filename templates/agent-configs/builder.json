@@ -1,0 +1,46 @@
+{
+  "_comment": "ASS template — Builder agent (builds projects, deploys code). Equivalent to Zeus in the reference setup.",
+  "claudeclaw": {
+    "model": "${MODEL}",
+    "api": "${API_PROVIDER}",
+    "timezone": "${TIMEZONE}",
+    "heartbeat": {
+      "enabled": true,
+      "interval": 15,
+      "prompt": "",
+      "excludeWindows": [
+        { "days": [0, 1, 2, 3, 4, 5, 6], "start": "23:00", "end": "07:00" }
+      ],
+      "forwardToTelegram": true
+    },
+    "telegram": {
+      "token": "${TELEGRAM_TOKEN}",
+      "allowedUserIds": ["${TELEGRAM_USER_ID}"]
+    },
+    "discord": {
+      "token": "",
+      "allowedUserIds": [],
+      "listenChannels": []
+    },
+    "security": {
+      "level": "unrestricted",
+      "allowedTools": [],
+      "disallowedTools": []
+    },
+    "web": {
+      "enabled": true,
+      "host": "127.0.0.1",
+      "port": "${AGENT_PORT}"
+    },
+    "stt": {
+      "baseUrl": "",
+      "model": ""
+    }
+  },
+  "claude_code": {
+    "permissions": {
+      "allow": ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch", "Agent"],
+      "defaultMode": "dontAsk"
+    }
+  }
+}

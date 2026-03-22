@@ -1,0 +1,27 @@
+{
+  "_comment": "ASS — English strings for Telegram messages and CLI output",
+  "telegram": {
+    "agent_started": "[${AGENT_NAME}] Agent started and online.",
+    "agent_stopped": "[${AGENT_NAME}] Agent stopped.",
+    "agent_error": "[${AGENT_NAME}] Error: ${ERROR_MESSAGE}",
+    "heartbeat_ok": "[${AGENT_NAME}] Heartbeat OK — nothing to report.",
+    "session_reset": "[${AGENT_NAME}] Session was corrupted and has been reset.",
+    "daemon_restart": "[${AGENT_NAME}] Daemon restarted (port ${AGENT_PORT}).",
+    "config_updated": "[${AGENT_NAME}] Configuration updated by operator.",
+    "approval_request": "[${AGENT_NAME}] Action requires approval: ${ACTION_DESCRIPTION}",
+    "approval_granted": "[${AGENT_NAME}] Approval granted for: ${ACTION_DESCRIPTION}",
+    "approval_denied": "[${AGENT_NAME}] Approval denied for: ${ACTION_DESCRIPTION}"
+  },
+  "cli": {
+    "starting_agent": "Starting ${AGENT_NAME} on port ${AGENT_PORT}...",
+    "stopping_agent": "Stopping ${AGENT_NAME}...",
+    "agent_status_running": "${AGENT_NAME}: running (PID ${PID}, port ${AGENT_PORT})",
+    "agent_status_stopped": "${AGENT_NAME}: stopped",
+    "config_written": "Configuration written to ${CONFIG_PATH}",
+    "session_cleared": "Session file cleared for ${AGENT_NAME}",
+    "all_agents_restarted": "All agents restarted successfully.",
+    "error_agent_not_found": "Error: agent '${AGENT_NAME}' not found.",
+    "error_port_in_use": "Error: port ${AGENT_PORT} is already in use.",
+    "error_ssh_failed": "Error: SSH connection to ${HOST} failed."
+  }
+}
