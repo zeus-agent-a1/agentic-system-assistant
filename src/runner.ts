@@ -69,6 +69,13 @@ function buildChildEnv(baseEnv: Record<string, string>, model: string, api: stri
     childEnv.API_TIMEOUT_MS = "3000000";
   }
 
+  // Antigravity proxy: route Gemini models or explicit "antigravity" api through local proxy
+  if (normalizedModel.startsWith("gemini-") || api.trim().toLowerCase() === "antigravity") {
+    childEnv.ANTHROPIC_BASE_URL = "http://127.0.0.1:8080";
+    childEnv.ANTHROPIC_AUTH_TOKEN = "antigravity";
+    childEnv.API_TIMEOUT_MS = "3000000";
+  }
+
   return childEnv;
 }
 
